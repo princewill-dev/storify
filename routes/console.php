@@ -38,6 +38,13 @@ Schedule::command('rates:fetch')
     ->dailyAt('05:15')
     ->withoutOverlapping();
 
+// Periodic platform-wide system update alerts for all active admin accounts.
+// Runs hourly; AdminAlertService::isDue() enforces the configured cadence
+// (hourly / daily / weekly / monthly) and exits quietly when toggled off.
+Schedule::command('admin:send-system-alerts')
+    ->hourly()
+    ->withoutOverlapping();
+
 // ## The money path is not on this schedule, and that is deliberate
 //
 // There were two custody runs here — `custody:promote` every five minutes and

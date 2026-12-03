@@ -74,6 +74,9 @@ final class SettingsService
         'og_type',
         'greeting_modal_enabled',
         'greeting_modal_frequency',
+        'system_alerts_enabled',
+        'system_alerts_frequency',
+        'instant_admin_alerts_enabled',
     ];
 
     public function __construct(
@@ -170,6 +173,15 @@ final class SettingsService
                 'og_type' => $data['og_type'] ?? 'website',
                 'greeting_modal_enabled' => (bool) $data['greeting_modal_enabled'],
                 'greeting_modal_frequency' => $data['greeting_modal_frequency'] ?? 'never',
+                'system_alerts_enabled' => array_key_exists('system_alerts_enabled', $data)
+                    ? (bool) $data['system_alerts_enabled']
+                    : (bool) ($settings->system_alerts_enabled ?? false),
+                'system_alerts_frequency' => $data['system_alerts_frequency']
+                    ?? $settings->system_alerts_frequency
+                    ?? 'daily',
+                'instant_admin_alerts_enabled' => array_key_exists('instant_admin_alerts_enabled', $data)
+                    ? (bool) $data['instant_admin_alerts_enabled']
+                    : (bool) ($settings->instant_admin_alerts_enabled ?? false),
             ];
 
             foreach ($uploads as $column => $file) {

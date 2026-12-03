@@ -7,6 +7,7 @@ use App\Models\SubscriptionPlan;
 use App\Models\User;
 use App\Repositories\Subscription\SubscriptionPaymentRepository;
 use App\Services\ActivityRecorder;
+use App\Services\Admin\AdminAlertService;
 use App\Services\SubscriptionTrialSettings;
 use App\Support\Money\Naira;
 use App\Support\Plans\PlanPeriod;
@@ -109,6 +110,15 @@ final class PlanSelectionService
                 'trial_ends_at' => $trialEndsAt,
             ]);
         });
+
+        if ($startTrial) {
+            app(AdminAlertService::class)->notifyPlanActivated(
+                user: $user,
+                plan: $plan,
+                activationType: 'trial',
+                trialEndsAt: $trialEndsAt,
+            );
+        }
 
         Log::info('subscription.plan_selected', [
             'user_id' => $user->id,

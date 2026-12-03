@@ -11,6 +11,7 @@ use App\Http\Resources\Admin\SettingsResource;
 use App\Http\Resources\Admin\SettingsStoreOptionResource;
 use App\Models\Setting;
 use App\Repositories\Admin\SettingsRepository;
+use App\Services\Admin\AdminAlertService;
 use App\Services\Admin\SettingsService;
 use Illuminate\Http\JsonResponse;
 
@@ -68,11 +69,21 @@ class SettingsController extends ApiController
         $this->authorizePlatformAdmin();
 
         // The two checkbox flags are normalised off the raw request (absent
-        // means false), the way this save has always read them.
+        // means false), the way this save has always read them. The admin
+        // alert flags use presence checks so partial callers (like the
+        // Payment Methods screen) leave them untouched when omitted.
         $data = array_merge($request->validated(), [
             'trial_enabled' => $request->boolean('trial_enabled'),
             'greeting_modal_enabled' => $request->boolean('greeting_modal_enabled'),
         ]);
+
+        if ($request->has('system_alerts_enabled')) {
+            $data['system_alerts_enabled'] = $request->boolean('system_alerts_enabled');
+        }
+
+        if ($request->has('instant_admin_alerts_enabled')) {
+            $data['instant_admin_alerts_enabled'] = $request->boolean('instant_admin_alerts_enabled');
+        }
 
         [$settings, $changed] = $this->service->update($data, $request->uploadedFiles());
 
@@ -80,6 +91,24 @@ class SettingsController extends ApiController
             'settings' => $this->settingsPayload($settings->fresh()),
             'changed_keys' => $changed,
         ], 'Settings updated.');
+    }
+
+    /**
+     * Queue an immediate system update digest to all active admin accounts.
+     */
+    public function sendSystemAlert(AdminAlertService $alerts): JsonResponse
+    {
+        $this->authorizePlatformAdmin();
+
+        if (! $alerts->sendSystemSummary(force: true)) {
+            return $this->error('Unable to send system update: save settings first and ensure at least one active admin email exists.', 422);
+        }
+
+        $settings = $this->repository->current();
+
+        return $this->ok([
+            'settings' => $this->settingsPayload($settings),
+        ], 'System update alert queued to all active admin accounts.');
     }
 
     /**

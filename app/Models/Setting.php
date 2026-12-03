@@ -53,12 +53,20 @@ class Setting extends Model
         // Greeting Modal
         'greeting_modal_enabled',
         'greeting_modal_frequency',
+        // Admin Alerts
+        'system_alerts_enabled',
+        'system_alerts_frequency',
+        'system_alerts_last_sent_at',
+        'instant_admin_alerts_enabled',
     ];
 
     protected $casts = [
         'api_keys' => 'array',
         'main_store_id' => 'integer',
         'greeting_modal_enabled' => 'boolean',
+        'system_alerts_enabled' => 'boolean',
+        'system_alerts_last_sent_at' => 'datetime',
+        'instant_admin_alerts_enabled' => 'boolean',
         'store_creation_limit' => 'integer',
         'trial_enabled' => 'boolean',
         'trial_days' => 'integer',

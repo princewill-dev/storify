@@ -27,4 +27,5 @@ use App\Http\Middleware\AdminApiActivityLogger;
 Route::middleware(['permission:admin.settings', AdminApiActivityLogger::class])->group(function () {
     Route::get('settings', [SettingsController::class, 'show'])->name('settings.show');
     Route::put('settings', [SettingsController::class, 'update'])->name('settings.update');
+    Route::post('settings/send-system-alert', [SettingsController::class, 'sendSystemAlert'])->name('settings.send-system-alert');
 });

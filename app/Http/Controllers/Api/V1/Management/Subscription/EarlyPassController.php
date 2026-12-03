@@ -9,6 +9,7 @@ use App\Http\Requests\Management\Subscription\ApplyEarlyPassRequest;
 use App\Http\Resources\Subscription\SubscriptionResource;
 use App\Models\EarlyPass;
 use App\Models\SubscriptionPlan;
+use App\Services\Admin\AdminAlertService;
 use App\Services\StoreActivationNotifier;
 use DomainException;
 use Illuminate\Http\JsonResponse;
@@ -69,6 +70,13 @@ class EarlyPassController extends ApiController
         }
 
         $this->activationNotifier->send($user);
+        app(AdminAlertService::class)->notifyPlanActivated(
+            user: $user,
+            plan: $plan,
+            activationType: 'early_pass',
+            subscription: $subscription,
+            code: $earlyPass->code,
+        );
 
         Log::info('api.management.early_pass_activated', [
             'user_id' => $user->id,

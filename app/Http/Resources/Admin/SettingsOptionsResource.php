@@ -43,6 +43,10 @@ final class SettingsOptionsResource extends JsonResource
                 ->map(fn (string $label, string $value) => ['value' => $value, 'label' => $label])
                 ->values()
                 ->all(),
+            'system_alert_frequencies' => collect(UpdateSettingsRequest::ALERT_FREQUENCIES)
+                ->map(fn (string $label, string $value) => ['value' => $value, 'label' => $label])
+                ->values()
+                ->all(),
         ];
     }
 }

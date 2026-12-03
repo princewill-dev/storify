@@ -5,6 +5,7 @@ namespace App\Services\Management;
 use App\Models\Business;
 use App\Models\User;
 use App\Services\Accounting\LedgerSetupService;
+use App\Services\Admin\AdminAlertService;
 use App\Support\Identity\DerivedName;
 use Database\Seeders\SpatiePermissionSeeder;
 use Illuminate\Support\Facades\DB;
@@ -64,6 +65,7 @@ final class BusinessSetupService
 
         $this->provisionRoles($business);
         $this->ledger->ensureForBusiness($business->id);
+        app(AdminAlertService::class)->notifyUserOnboarded($user->fresh() ?? $user, $business);
 
         Log::info('api.management.business_setup', [
             'user_id' => $user->id,

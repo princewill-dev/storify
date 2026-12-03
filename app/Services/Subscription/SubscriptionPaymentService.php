@@ -12,6 +12,7 @@ use App\Models\SubscriptionPlan;
 use App\Models\User;
 use App\Repositories\Subscription\SubscriptionPaymentRepository;
 use App\Services\Accounting\LedgerPostingService;
+use App\Services\Admin\AdminAlertService;
 use App\Services\Payments\Data\InitializationResult;
 use App\Services\Payments\Data\PaymentIntent;
 use App\Services\StoreActivationNotifier;
@@ -429,6 +430,17 @@ final class SubscriptionPaymentService
             $ledger = app(LedgerPostingService::class);
             $ledger->safe(fn () => $ledger->postSubscriptionPayment($payment, $user->id));
 
+            $subscription = $payment->subscription()->with('subscriptionPlan')->first();
+            if ($user && $subscription?->subscriptionPlan) {
+                app(AdminAlertService::class)->notifyPlanActivated(
+                    user: $user,
+                    plan: $subscription->subscriptionPlan,
+                    activationType: 'payment',
+                    payment: $payment,
+                    subscription: $subscription,
+                );
+            }
+
             Log::info('api.management.subscription_payment_confirmed', [
                 'payment_id' => $payment->id,
                 'user_id' => $user->id,
@@ -464,6 +476,17 @@ final class SubscriptionPaymentService
         }
 
         $this->activationNotifier->send($user);
+
+        $plan = $result->subscription->subscriptionPlan;
+        if ($plan) {
+            app(AdminAlertService::class)->notifyPlanActivated(
+                user: $user,
+                plan: $plan,
+                activationType: 'coupon',
+                subscription: $result->subscription,
+                code: $coupon->code,
+            );
+        }
 
         Log::info('api.management.subscription_activated_with_coupon', [
             'user_id' => $user->id,

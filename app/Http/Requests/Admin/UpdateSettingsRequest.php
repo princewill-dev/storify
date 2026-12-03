@@ -44,6 +44,14 @@ class UpdateSettingsRequest extends FormRequest
         'once_per_month' => 'Once Per Month',
     ];
 
+    /** Periodic system alert digest frequencies; keys are stored, values are display labels. */
+    public const ALERT_FREQUENCIES = [
+        'hourly' => 'Hourly',
+        'daily' => 'Daily',
+        'weekly' => 'Weekly',
+        'monthly' => 'Monthly',
+    ];
+
     /**
      * Upload input name => settings column. Validation limits live in rules()
      * below.
@@ -93,6 +101,9 @@ class UpdateSettingsRequest extends FormRequest
             'trial_days' => ['nullable', 'integer', 'min:1', 'max:90'],
             'greeting_modal_enabled' => ['sometimes', 'boolean'],
             'greeting_modal_frequency' => ['nullable', Rule::in(array_keys(self::GREETING_FREQUENCIES))],
+            'system_alerts_enabled' => ['sometimes', 'boolean'],
+            'system_alerts_frequency' => ['nullable', Rule::in(array_keys(self::ALERT_FREQUENCIES))],
+            'instant_admin_alerts_enabled' => ['sometimes', 'boolean'],
             'og_title' => ['nullable', 'string', 'max:255'],
             // Only a gateway the platform holds credentials for can be billed
             // through, and the list comes from the billing seam rather than
