@@ -58,6 +58,9 @@ class Setting extends Model
         'system_alerts_frequency',
         'system_alerts_last_sent_at',
         'instant_admin_alerts_enabled',
+        // Which platform admins receive the alerts. Null/empty means nobody,
+        // deliberately: the platform owner asked for a choice, not a default.
+        'admin_alert_recipient_ids',
     ];
 
     protected $casts = [
@@ -67,6 +70,7 @@ class Setting extends Model
         'system_alerts_enabled' => 'boolean',
         'system_alerts_last_sent_at' => 'datetime',
         'instant_admin_alerts_enabled' => 'boolean',
+        'admin_alert_recipient_ids' => 'array',
         'store_creation_limit' => 'integer',
         'trial_enabled' => 'boolean',
         'trial_days' => 'integer',

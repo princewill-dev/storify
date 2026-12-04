@@ -30,38 +30,51 @@ use Throwable;
  *  - Instantaneous alerts for business onboarding and plan activations
  *    (when `instant_admin_alerts_enabled` is on).
  *
- * Every send is addressed to all active platform admin accounts
- * (`role` in `superadmin`/`admin`, `business_id` null, `status = active`) and
- * never throws back into user-facing flows.
+ * Every send is addressed to the admins chosen on the Admin Alerts tab —
+ * `settings.admin_alert_recipient_ids`, intersected at send time with the
+ * policy that makes an account eligible: `role` in `superadmin`/`admin`,
+ * `business_id` null, `status = active`. An empty selection means nobody is
+ * emailed; there is deliberately no "everyone" default and no fallback to a
+ * configured address, because the platform owner asked to choose.
+ *
+ * It never throws back into user-facing flows.
  */
 final class AdminAlertService
 {
     /**
-     * All active platform admin email addresses, deduplicated.
-     * Falls back to configured platform addresses only when no active admin
-     * accounts exist.
+     * The selected admins' email addresses, deduplicated.
+     *
+     * Stale ids — an admin who was suspended, demoted, deleted, or moved into a
+     * business since the selection was saved — are simply not resolved. That is
+     * cheaper and safer than failing a send over a selection somebody has not
+     * revisited, and the next save of the screen rewrites the list.
      *
      * @return array<int, string>
      */
     public function recipients(): array
     {
+        // Through the model, not `value()`: the column is JSON and only the
+        // `array` cast turns it into the list the map below expects.
+        $selected = Setting::query()->first()?->admin_alert_recipient_ids ?? [];
+
+        $ids = array_values(array_unique(array_map(
+            static fn ($id): int => (int) $id,
+            (array) $selected,
+        )));
+
+        if ($ids === []) {
+            return [];
+        }
+
         $emails = User::query()
+            ->whereIn('id', $ids)
             ->whereIn('role', [User::ROLE_SUPERADMIN, User::ROLE_ADMIN])
             ->whereNull('business_id')
             ->where('status', 'active')
             ->pluck('email')
             ->all();
 
-        $normalized = $this->normalizeEmails($emails);
-
-        if ($normalized !== []) {
-            return $normalized;
-        }
-
-        return $this->normalizeEmails([
-            config('mail.admin_email'),
-            config('mail.from.address'),
-        ]);
+        return $this->normalizeEmails($emails);
     }
 
     public function periodicAlertsEnabled(): bool

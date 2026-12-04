@@ -104,6 +104,12 @@ final class SettingsResource extends JsonResource
             'system_alerts_frequency' => $settings?->system_alerts_frequency ?? 'daily',
             'system_alerts_last_sent_at' => $settings?->system_alerts_last_sent_at?->toISOString(),
             'instant_admin_alerts_enabled' => (bool) ($settings?->instant_admin_alerts_enabled ?? false),
+            // The chosen recipients, as ints. Empty is a real answer: nobody
+            // selected, so no alert is sent.
+            'admin_alert_recipient_ids' => array_map(
+                static fn ($id): int => (int) $id,
+                (array) ($settings?->admin_alert_recipient_ids ?? []),
+            ),
             'og_title' => $settings?->og_title,
             'og_description' => $settings?->og_description,
             'og_image_path' => $settings?->og_image_path,

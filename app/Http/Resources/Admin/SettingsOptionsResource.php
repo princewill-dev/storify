@@ -3,6 +3,7 @@
 namespace App\Http\Resources\Admin;
 
 use App\Http\Requests\Admin\UpdateSettingsRequest;
+use App\Models\User;
 use App\Support\Payments\PaymentGatewayRegistry;
 use App\Support\Payments\SystemProcessor;
 use Illuminate\Http\Request;
@@ -45,6 +46,23 @@ final class SettingsOptionsResource extends JsonResource
                 ->all(),
             'system_alert_frequencies' => collect(UpdateSettingsRequest::ALERT_FREQUENCIES)
                 ->map(fn (string $label, string $value) => ['value' => $value, 'label' => $label])
+                ->values()
+                ->all(),
+            // Who may be chosen as an alert recipient: active platform admins
+            // only. Same eligibility the send applies, so the picker cannot
+            // offer someone the service would then filter out.
+            'admin_alert_candidates' => User::query()
+                ->whereIn('role', [User::ROLE_SUPERADMIN, User::ROLE_ADMIN])
+                ->whereNull('business_id')
+                ->where('status', 'active')
+                ->orderBy('name')
+                ->get(['id', 'name', 'email', 'role'])
+                ->map(fn (User $user) => [
+                    'id' => (int) $user->id,
+                    'name' => (string) $user->name,
+                    'email' => (string) $user->email,
+                    'role' => (string) $user->role,
+                ])
                 ->values()
                 ->all(),
         ];

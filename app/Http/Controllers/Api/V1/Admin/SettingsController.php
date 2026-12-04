@@ -85,6 +85,16 @@ class SettingsController extends ApiController
             $data['instant_admin_alerts_enabled'] = $request->boolean('instant_admin_alerts_enabled');
         }
 
+        // The chosen recipients. `has()` covers a JSON body that carries the
+        // key directly; the marker covers multipart, which cannot express an
+        // empty array — so "everyone unticked" would otherwise look exactly
+        // like "another tab's partial save" and the old selection would stay.
+        if ($request->has('admin_alert_recipient_ids') || $request->boolean('admin_alert_recipient_ids_present')) {
+            $data['admin_alert_recipient_ids'] = array_values(
+                (array) $request->input('admin_alert_recipient_ids', [])
+            );
+        }
+
         [$settings, $changed] = $this->service->update($data, $request->uploadedFiles());
 
         return $this->ok([
@@ -94,21 +104,21 @@ class SettingsController extends ApiController
     }
 
     /**
-     * Queue an immediate system update digest to all active admin accounts.
+     * Queue an immediate system update digest to the selected admin accounts.
      */
     public function sendSystemAlert(AdminAlertService $alerts): JsonResponse
     {
         $this->authorizePlatformAdmin();
 
         if (! $alerts->sendSystemSummary(force: true)) {
-            return $this->error('Unable to send system update: save settings first and ensure at least one active admin email exists.', 422);
+            return $this->error('Unable to send system update: save settings first and select at least one active admin recipient.', 422);
         }
 
         $settings = $this->repository->current();
 
         return $this->ok([
             'settings' => $this->settingsPayload($settings),
-        ], 'System update alert queued to all active admin accounts.');
+        ], 'System update alert queued to the selected admin accounts.');
     }
 
     /**

@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Admin;
 
 use App\Models\Store;
+use App\Models\User;
 use App\Services\Subscription\PlatformBillingGateway;
 use App\Support\Payments\SystemProcessor;
 use Illuminate\Foundation\Http\FormRequest;
@@ -104,6 +105,22 @@ class UpdateSettingsRequest extends FormRequest
             'system_alerts_enabled' => ['sometimes', 'boolean'],
             'system_alerts_frequency' => ['nullable', Rule::in(array_keys(self::ALERT_FREQUENCIES))],
             'instant_admin_alerts_enabled' => ['sometimes', 'boolean'],
+            // The chosen recipients. Only platform admins are eligible — a
+            // staff or business-scoped user id is refused rather than silently
+            // stored and ignored. `status` is not validated here: an admin can
+            // be suspended after being selected, and the send filters them out
+            // rather than forcing the next unrelated settings save to fail.
+            'admin_alert_recipient_ids' => ['sometimes', 'array', 'max:100'],
+            'admin_alert_recipient_ids.*' => [
+                'integer',
+                Rule::exists('users', 'id')
+                    ->whereIn('role', [User::ROLE_SUPERADMIN, User::ROLE_ADMIN])
+                    ->whereNull('business_id'),
+            ],
+            // Multipart forms cannot send an empty array, so the SPA marks the
+            // save when the selection is present — that is how "nobody" is
+            // distinguished from "another tab's partial save".
+            'admin_alert_recipient_ids_present' => ['sometimes', 'boolean'],
             'og_title' => ['nullable', 'string', 'max:255'],
             // Only a gateway the platform holds credentials for can be billed
             // through, and the list comes from the billing seam rather than

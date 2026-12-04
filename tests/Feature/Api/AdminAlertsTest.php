@@ -4,7 +4,6 @@ use App\Enums\TransactionStatus;
 use App\Mail\AdminPlanActivatedMail;
 use App\Mail\AdminSystemSummaryMail;
 use App\Mail\AdminUserOnboardedMail;
-use App\Models\Business;
 use App\Models\Coupon;
 use App\Models\Currency;
 use App\Models\EarlyPass;
@@ -74,7 +73,13 @@ function aaSettingsPayload(array $overrides = []): array
 }
 
 test('admin settings persist periodic and instant alert toggles and preserve them on partial saves', function () {
-    $superadmin = aaSuperAdmin();
+    $superadmin = aaSuperAdmin(['email' => 'super@storify.test']);
+    $admin = aaAdmin(['email' => 'ops@storify.test']);
+    $staff = User::factory()->create([
+        'role' => 'staff',
+        'status' => 'active',
+        'is_verified' => true,
+    ]);
 
     $initial = $this->getJson('/api/v1/admin/settings', aaAdminHeaders($superadmin))
         ->assertOk();
@@ -82,18 +87,30 @@ test('admin settings persist periodic and instant alert toggles and preserve the
     expect($initial->json('data.settings.system_alerts_enabled'))->toBeFalse()
         ->and($initial->json('data.settings.system_alerts_frequency'))->toBe('daily')
         ->and($initial->json('data.settings.instant_admin_alerts_enabled'))->toBeFalse()
+        ->and($initial->json('data.settings.admin_alert_recipient_ids'))->toBe([])
         ->and(array_column($initial->json('data.options.system_alert_frequencies'), 'value'))
         ->toBe(['hourly', 'daily', 'weekly', 'monthly']);
+
+    // Candidates are the eligible recipients, so the picker cannot offer a
+    // staff account the service would then refuse to address.
+    $candidateIds = array_column($initial->json('data.options.admin_alert_candidates'), 'id');
+
+    expect($candidateIds)
+        ->toContain($superadmin->id)
+        ->toContain($admin->id)
+        ->not->toContain($staff->id);
 
     $this->putJson('/api/v1/admin/settings', aaSettingsPayload([
         'system_alerts_enabled' => true,
         'system_alerts_frequency' => 'weekly',
         'instant_admin_alerts_enabled' => true,
+        'admin_alert_recipient_ids' => [$superadmin->id, $admin->id],
     ]), aaAdminHeaders($superadmin))
         ->assertOk()
         ->assertJsonPath('data.settings.system_alerts_enabled', true)
         ->assertJsonPath('data.settings.system_alerts_frequency', 'weekly')
-        ->assertJsonPath('data.settings.instant_admin_alerts_enabled', true);
+        ->assertJsonPath('data.settings.instant_admin_alerts_enabled', true)
+        ->assertJsonPath('data.settings.admin_alert_recipient_ids', [$superadmin->id, $admin->id]);
 
     // Partial callers that omit the alert keys leave them intact.
     $this->putJson('/api/v1/admin/settings', aaSettingsPayload([
@@ -102,7 +119,22 @@ test('admin settings persist periodic and instant alert toggles and preserve the
         ->assertOk()
         ->assertJsonPath('data.settings.system_alerts_enabled', true)
         ->assertJsonPath('data.settings.system_alerts_frequency', 'weekly')
-        ->assertJsonPath('data.settings.instant_admin_alerts_enabled', true);
+        ->assertJsonPath('data.settings.instant_admin_alerts_enabled', true)
+        ->assertJsonPath('data.settings.admin_alert_recipient_ids', [$superadmin->id, $admin->id]);
+
+    // A non-admin id is refused rather than stored and silently ignored.
+    $this->putJson('/api/v1/admin/settings', aaSettingsPayload([
+        'admin_alert_recipient_ids' => [$staff->id],
+    ]), aaAdminHeaders($superadmin))
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['admin_alert_recipient_ids.0']);
+
+    // Selecting nobody is a real answer: the list is emptied, not preserved.
+    $this->putJson('/api/v1/admin/settings', aaSettingsPayload([
+        'admin_alert_recipient_ids' => [],
+    ]), aaAdminHeaders($superadmin))
+        ->assertOk()
+        ->assertJsonPath('data.settings.admin_alert_recipient_ids', []);
 
     $this->putJson('/api/v1/admin/settings', aaSettingsPayload([
         'system_alerts_frequency' => 'every_minute',
@@ -111,12 +143,32 @@ test('admin settings persist periodic and instant alert toggles and preserve the
         ->assertJsonValidationErrors(['system_alerts_frequency']);
 });
 
-test('periodic system alert command respects toggle, cadence, and sends platform-wide stats to all active admins', function () {
+test('a multipart save can clear the recipient selection', function () {
+    // The SPA posts multipart (the screen carries uploads), and multipart has
+    // no way to express an empty array. The marker is what distinguishes
+    // "nobody selected" from "this tab did not touch the list".
+    $superadmin = aaSuperAdmin(['email' => 'super@storify.test']);
+    $admin = aaAdmin(['email' => 'ops@storify.test']);
+
+    Setting::create(aaSettingsPayload([
+        'admin_alert_recipient_ids' => [$superadmin->id, $admin->id],
+    ]));
+
+    $this->post('/api/v1/admin/settings', array_merge(aaSettingsPayload(), [
+        '_method' => 'PUT',
+        'admin_alert_recipient_ids_present' => '1',
+    ]), aaAdminHeaders($superadmin))
+        ->assertOk()
+        ->assertJsonPath('data.settings.admin_alert_recipient_ids', []);
+});
+
+test('periodic system alert command respects toggle, cadence, and mails only the selected admins', function () {
     Mail::fake();
 
     $superadmin = aaSuperAdmin(['email' => 'super@storify.test']);
     $admin = aaAdmin(['email' => 'ops@storify.test']);
-    aaAdmin(['email' => 'suspended@storify.test', 'status' => 'suspended']);
+    $suspended = aaAdmin(['email' => 'suspended@storify.test', 'status' => 'suspended']);
+    $unselected = aaAdmin(['email' => 'other@storify.test']);
     [$owner, $business] = createBusinessOwner();
     $businessAdmin = aaAdmin(['email' => 'bizadmin@storify.test', 'business_id' => $business->id]);
     $staff = User::factory()->create([
@@ -169,25 +221,31 @@ test('periodic system alert command respects toggle, cadence, and sends platform
     $settings = Setting::create(aaSettingsPayload([
         'system_alerts_enabled' => false,
         'system_alerts_frequency' => 'daily',
+        // The suspended id is selected on purpose: the send resolves the list
+        // against active admins, so it must be filtered rather than failing the
+        // whole save or being mailed.
+        'admin_alert_recipient_ids' => [$superadmin->id, $admin->id, $suspended->id],
     ]));
 
     // Disabled -> nothing queued.
     $this->artisan('admin:send-system-alerts')->assertSuccessful();
     Mail::assertNothingQueued();
 
-    // Enable -> sends to all active platform admins (and excludes suspended / business-scoped).
+    // Enable -> only the selected, still-active admins receive it.
     $settings->update(['system_alerts_enabled' => true]);
 
     $this->artisan('admin:send-system-alerts')->assertSuccessful();
 
-    Mail::assertQueued(AdminSystemSummaryMail::class, function (AdminSystemSummaryMail $mail) use ($superadmin, $admin, $businessAdmin) {
-        $hasActiveAdmins = $mail->hasTo($superadmin->email) && $mail->hasTo($admin->email);
-        $excludesSuspendedOrBusiness = ! $mail->hasTo('suspended@storify.test') && ! $mail->hasTo($businessAdmin->email);
+    Mail::assertQueued(AdminSystemSummaryMail::class, function (AdminSystemSummaryMail $mail) use ($superadmin, $admin, $businessAdmin, $unselected) {
+        $hasSelected = $mail->hasTo($superadmin->email) && $mail->hasTo($admin->email);
+        $excludesEveryoneElse = ! $mail->hasTo('suspended@storify.test')
+            && ! $mail->hasTo($businessAdmin->email)
+            && ! $mail->hasTo($unselected->email);
 
         $summary = $mail->summary;
 
-        return $hasActiveAdmins
-            && $excludesSuspendedOrBusiness
+        return $hasSelected
+            && $excludesEveryoneElse
             && $summary['users']['total'] === 2
             && $summary['users']['new_in_period'] === 2
             && (float) $summary['revenue']['gmv_total'] === 50000.0
@@ -212,6 +270,15 @@ test('periodic system alert command respects toggle, cadence, and sends platform
         ->assertOk()
         ->assertJsonStructure(['data' => ['settings' => ['system_alerts_last_sent_at']]]);
     Mail::assertQueued(AdminSystemSummaryMail::class, 1);
+
+    // Nobody selected is a real state, not "send to everyone": the forced
+    // manual send is refused and nothing is queued.
+    Mail::fake();
+    $settings->forceFill(['admin_alert_recipient_ids' => []])->save();
+
+    $this->postJson('/api/v1/admin/settings/send-system-alert', [], aaAdminHeaders($superadmin))
+        ->assertStatus(422);
+    Mail::assertNothingQueued();
 });
 
 test('instant onboarding alert fires only when toggled on', function () {
@@ -222,6 +289,7 @@ test('instant onboarding alert fires only when toggled on', function () {
 
     $settings = Setting::create(aaSettingsPayload([
         'instant_admin_alerts_enabled' => false,
+        'admin_alert_recipient_ids' => [$superadmin->id, $admin->id],
     ]));
 
     $userDisabled = User::factory()->create([
@@ -272,6 +340,7 @@ test('instant plan activation alerts fire for paid payments, coupons, early pass
         'instant_admin_alerts_enabled' => true,
         'trial_enabled' => true,
         'trial_days' => 7,
+        'admin_alert_recipient_ids' => [$superadmin->id, $admin->id],
     ]));
 
     $plan = SubscriptionPlan::create([

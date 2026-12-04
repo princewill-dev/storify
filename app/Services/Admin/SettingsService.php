@@ -77,6 +77,7 @@ final class SettingsService
         'system_alerts_enabled',
         'system_alerts_frequency',
         'instant_admin_alerts_enabled',
+        'admin_alert_recipient_ids',
     ];
 
     public function __construct(
@@ -182,6 +183,13 @@ final class SettingsService
                 'instant_admin_alerts_enabled' => array_key_exists('instant_admin_alerts_enabled', $data)
                     ? (bool) $data['instant_admin_alerts_enabled']
                     : (bool) ($settings->instant_admin_alerts_enabled ?? false),
+                // Absent means "leave the selection alone", for the same reason
+                // the payout policy uses `array_key_exists`: an unrelated tab's
+                // save must not silently empty the recipient list. An empty
+                // array is a real instruction — nobody — and is preserved.
+                'admin_alert_recipient_ids' => array_key_exists('admin_alert_recipient_ids', $data)
+                    ? $this->recipientIds($data['admin_alert_recipient_ids'])
+                    : ($settings->admin_alert_recipient_ids ?? []),
             ];
 
             foreach ($uploads as $column => $file) {
@@ -324,6 +332,24 @@ final class SettingsService
             // can retry from the payout console.
             Log::warning('api.admin.payout_policy_resume_failed', ['error' => $e->getMessage()]);
         }
+    }
+
+    /**
+     * The stored form of the recipient list: positive ints, unique, in order.
+     *
+     * @param  mixed  $ids  the validated request value (an array of numeric strings or ints)
+     * @return array<int, int>
+     */
+    private function recipientIds(mixed $ids): array
+    {
+        if (! is_array($ids)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(
+            array_map(static fn ($id): int => (int) $id, $ids),
+            static fn (int $id): bool => $id > 0,
+        )));
     }
 
     private function deleteStoredFile(?string $path): void
